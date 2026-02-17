@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cotizador EVOBIKE Pro</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        :root { --evogreen: #1b5e20; --evoblue: #003399; }
+        body { font-family: 'Segoe UI', sans-serif; background: #f4f7f6; margin: 0; padding: 15px; }
+        .ui-container { max-width: 450px; margin: auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 5px 15px rgba(0,0,0,0.1); }
+        h2 { color: var(--evogreen); text-align: center; margin-top: 0; }
+        label { display: block; font-size: 11px; font-weight: bold; margin: 10px 0 5px; color: #555; }
+        input, select { width: 100%; padding: 10px; margin-bottom: 8px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box; }
+        .lvl-btns { display: flex; gap: 5px; margin-bottom: 15px; }
+        .lvl-btn { flex: 1; padding: 10px; font-size: 10px; border: 1px solid #ccc; cursor: pointer; background: #eee; border-radius: 8px; text-align: center; font-weight: bold; }
+        .lvl-btn.active { background: var(--evogreen); color: white; border-color: var(--evogreen); }
+        .add-box { background: #f9f9f9; padding: 15px; border-radius: 10px; border: 1px solid #eee; }
+        .btn-add { background: var(--evoblue); color: white; border: none; width: 100%; padding: 12px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        .cart-table { width: 100%; margin-top: 15px; border-collapse: collapse; font-size: 12px; }
+        .cart-table tr { border-bottom: 1px solid #eee; }
+        .cart-table td { padding: 8px 4px; }
+        .btn-del { color: #d32f2f; background: none; border: none; font-weight: bold; cursor: pointer; font-size: 16px; }
+        .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 15px; }
+        .btn-f { padding: 12px; border: none; border-radius: 8px; color: white; font-weight: bold; cursor: pointer; font-size: 12px; }
+        .btn-pdf-ws { background: #43a047; grid-column: span 2; font-size: 14px; }
+        .btn-xlsx { background: #1976d2; }
+        .btn-clear { background: #757575; }
+    </style>
+</head>
+<body>
+
+<div class="ui-container">
+    <div style="text-align:center; margin-bottom:15px;">
+        <img src="https://evobike.com.mx/cdn/shop/files/logo_600x.png?v=1614333552" width="140">
+    </div>
+    
+    <label>ASESOR / CLIENTE / WHATSAPP (10 Dígitos)</label>
+    <input type="text" id="asesor" placeholder="Nombre Vendedor">
+    <input type="text" id="cliente" placeholder="Nombre Cliente">
+    <input type="number" id="telefono" placeholder="WhatsApp para envío">
+    
+    <label>NIVEL DE PRECIO</label>
+    <div class="lvl-btns">
+        <div class="lvl-btn active" id="b-publico" onclick="setLvl('publico')">PÚBLICO</div>
+        <div class="lvl-btn" id="b-mayorista" onclick="setLvl('mayorista')">MAYORISTA</div>
+        <div class="lvl-btn" id="b-distribuidor" onclick="setLvl('distribuidor')">DISTRIB.</div>
+    </div>
+
+    <div class="add-box">
+        <label>PRODUCTO</label>
+        <select id="prod-select"><option>Cargando lista...</option></select>
+        <div style="display:flex; gap:10px;">
+            <input type="text" id="p-color" placeholder="Color" style="flex:2">
+            <input type="number" id="p-cant" value="1" min="1" style="flex:1">
+        </div>
+        <button class="btn-add" onclick="agregar()">+ AÑADIR A LISTA</button>
+    </div>
+
+    <label>FLETE / ENVÍO</label>
+    <input type="number" id="envio" value="0">
+    
+    <table class="cart-table">
+        <tbody id="lista-previa"></tbody>
+    </table>
+
+    <div class="actions">
+        <button class="btn-f btn-pdf-ws" onclick="procesarEnvio()">📄 DESCARGAR Y ENVIAR POR WA</button>
+        <button class="btn-f btn-xlsx" onclick="descargarExcel()">📊 EXCEL (STAFF)</button>
+        <button class="btn-f btn-clear" onclick="limpiarTodo()">🗑️ LIMPIAR</button>
+    </div>
+</div>
+
+<script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwzdEYc66IExjrOtKA3CV3-GpG4u5H2VNc-YSzvtnsCBHnwi32iEZejo3N4FRiVJgVQ7Q/exec";
+    const LOGO_URL = "https://evobike.com.mx/cdn/shop/files/logo_600x.png?v=1614333552";
+    let db = [], carrito = [], nivel = 'publico';
+
+    async function cargar() {
+        try {
+            const r = await fetch(SCRIPT_URL);
+            db = await r.json();
+            document.getElementById('prod-select').innerHTML = db.map((p, i) => `<option value="${i}">${p.modelo} - ${p.voltaje}</option>`).join('');
+        } catch(e) { console.error("Error", e); }
+    }
+
+    function setLvl(l) {
+        nivel = l;
+        document.querySelectorAll('.lvl-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('b-'+l).classList.add('active');
+    }
+
+    function agregar() {
+        const i = document.getElementById('prod-select').value;
+        const p = db[i];
+        if(!p) return;
+        carrito.push({
+            modelo: p.modelo, voltaje: p.voltaje,
+            color: (document.getElementById('p-color').value || 'N/A').toUpperCase(),
+            cant: parseInt(document.getElementById('p-cant').value),
+            precio: p[nivel], total: p[nivel] * parseInt(document.getElementById('p-cant').value)
+        });
+        actualizarVista();
+    }
+
+    function quitarItem(idx) { carrito.splice(idx, 1); actualizarVista(); }
+    function limpiarTodo() { carrito = []; actualizarVista(); }
+
+    function actualizarVista() {
+        const t = document.getElementById('lista-previa');
+        t.innerHTML = carrito.map((item, idx) => `
+            <tr>
+                <td><b>${item.cant}</b></td>
+                <td>${item.modelo}<br><small>${item.color}</small></td>
+                <td style="text-align:right">$${item.total.toLocaleString()}</td>
+                <td style="text-align:right"><button class="btn-del" onclick="quitarItem(${idx})">×</button></td>
+            </tr>
+        `).join('');
+    }
+
+   function generarPDF() {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF('p', 'pt', 'letter');
+        const cli = document.getElementById('cliente').value || "CLIENTE GENERAL";
+        const ase = document.getElementById('asesor').value || "VENTAS";
+        const env = parseFloat(document.getElementById('envio').value) || 0;
+
+        // Logo
+        doc.addImage(LOGO_URL, 'PNG', 40, 40, 100, 40);
+
+        // Datos Fiscales
+        doc.setFontSize(9);
+        doc.setTextColor(0);
+        doc.setFont(undefined, 'bold');
+        doc.text("EVOBIKE S.A. DE C.V.", 570, 55, { align: 'right' });
+        doc.setFont(undefined, 'normal');
+        doc.text("RFC: EVO123456ABC | CP 06000", 570, 67, { align: 'right' });
+        doc.line(40, 100, 570, 100);
+
+        doc.setFontSize(10);
+        doc.text(`CLIENTE: ${cli.toUpperCase()}`, 40, 120);
+        doc.text(`ASESOR: ${ase.toUpperCase()}`, 40, 135);
+        doc.text(`FECHA: ${new Date().toLocaleDateString()}`, 570, 120, { align: 'right' });
+
+        // Preparar datos de la tabla
+        const body = carrito.map(i => [
+            i.cant, 
+            `${i.modelo} (${i.voltaje})`, 
+            i.color, 
+            `$${i.precio.toLocaleString('es-MX', {minimumFractionDigits: 2})}`, 
+            `$${i.total.toLocaleString('es-MX', {minimumFractionDigits: 2})}`
+        ]);
+
+        let subtotal = carrito.reduce((sum, i) => sum + i.total, 0);
+
+        // AGREGAR FILA DE ENVÍO SI EXISTE
+        if (env > 0) {
+            body.push([
+                "", 
+                "CARGO POR ENVÍO / FLETE", 
+                "-", 
+                `$${env.toLocaleString('es-MX', {minimumFractionDigits: 2})}`, 
+                `$${env.toLocaleString('es-MX', {minimumFractionDigits: 2})}`
+            ]);
+        }
+
+        doc.autoTable({
+            startY: 160, 
+            head: [['CANT', 'MODELO', 'COLOR', 'P. UNIT', 'TOTAL']], 
+            body: body,
+            theme: 'grid', 
+            headStyles: { fillColor: [27, 94, 32] }, 
+            styles: { fontSize: 8 },
+            margin: { bottom: 100 }
+        });
+
+        let finalY = doc.lastAutoTable.finalY;
+        
+        // Totales finales
+        doc.setFontSize(11);
+        doc.setFont(undefined, 'bold');
+        doc.text(`TOTAL NETO: $${(subtotal + env).toLocaleString('es-MX', {minimumFractionDigits: 2})} MXN`, 570, finalY + 30, { align: 'right' });
+        
+        doc.setFontSize(8);
+        doc.setFont(undefined, 'normal');
+        doc.text("MÉTODOS DE PAGO: Transferencia SPEI, Depósito Bancario, Pago en efectivo", 40, 740);
+        doc.text("Precios y disponibilidad sujetos a cambios sin previo aviso. Esta cotizacion NO garantiza la reserva de inventario hasta la confirmacion de pago correspondiente", 40, 764);
+
+        doc.save(`Cotizacion_${cli.replace(/\s+/g, '_')}.pdf`);
+    }
+    function procesarEnvio() {
+        const tel = document.getElementById('telefono').value;
+        if(!tel || tel.length < 10) return Swal.fire("WhatsApp", "Ingresa un número de 10 dígitos", "warning");
+        if(carrito.length === 0) return Swal.fire("Error", "Lista vacía", "error");
+        
+        generarPDF();
+        
+        setTimeout(() => {
+            const msg = encodeURIComponent(`¡Hola! Te envío la cotización de EVOBIKE que solicitaste. (Adjunta el PDF que se acaba de descargar)`);
+            window.open(`https://wa.me/52${tel}?text=${msg}`, '_blank');
+        }, 1500);
+    }
+
+    function descargarExcel() {
+        if(carrito.length === 0) return Swal.fire("Error", "No hay datos para exportar", "error");
+        const data = carrito.map(i => ({ Cantidad: i.cant, Modelo: i.modelo, Voltaje: i.voltaje, Color: i.color, Precio_Unit: i.precio, Total: i.total }));
+        const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Cotizacion");
+        XLSX.writeFile(wb, `Staff_Pedido_${new Date().getTime()}.xlsx`);
+    }
+
+    cargar();
+</script>
+</body>
+</html>
